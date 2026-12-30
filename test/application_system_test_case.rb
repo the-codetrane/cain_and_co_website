@@ -1,5 +1,20 @@
 require "test_helper"
 
+# Capybara 3.40 resets the browser between tests by clearing storage for the origin "*",
+# which Chrome 160 rejects as an invalid URL, failing every system test in teardown. Clear
+# the test server's own origin instead, and all cookies. Remove once Capybara handles this.
+module ClearTestServerStorage
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+    super("Network.clearBrowserCookies")
+    super(cmd, params.merge(origin: session.server.base_url)) if session&.server
+  end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearTestServerStorage)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   SCREEN_SIZE = [ 1280, 900 ]
 
