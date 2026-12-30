@@ -144,6 +144,15 @@
 <section class="border-b border-neutral-800">
   <div class="container mx-auto px-5 py-16">
     <h2 class="text-sm uppercase tracking-[0.3em] text-neutral-400 mb-8">Press &amp; Reviews</h2>
+    <article id="interview" class="mb-8 grid grid-cols-1 md:grid-cols-2 overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900">
+      <%= render "shared/youtube_facade", video: @interview_video, css: "aspect-video w-full self-center" %>
+      <div class="flex flex-col justify-center p-8">
+        <p class="text-xs uppercase tracking-widest text-neutral-400">Podcast interview &middot; <%= @interview[:episode] %></p>
+        <h3 class="mt-3 text-xl md:text-2xl font-bold text-white"><%= @interview[:title] %></h3>
+        <p class="mt-1 text-sm text-neutral-400"><%= @interview[:show] %></p>
+        <p class="mt-4 text-neutral-300 leading-relaxed"><%= @interview[:summary] %></p>
+      </div>
+    </article>
     <div data-controller="crossfade">
       <div class="grid">
         <% reviews.each_with_index do |review, i| %>
