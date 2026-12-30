@@ -19,10 +19,22 @@ class PagesController < ApplicationController
     }
   ].freeze
 
+  # Podcast interview featured under Press & Reviews on /about.
+  INTERVIEW = {
+    youtube_id: "j4Eb6TzxNwE",
+    title: "Most Music Is Fine. That's the Problem",
+    show: "The Minnesota Music Note",
+    episode: "Episode 99",
+    summary: "Michael Cain talks about growing up playing music in St. Paul, the difference " \
+             "between putting on a show and just playing a gig, and why a little friction makes music better."
+  }.freeze
+
   def about
     @photos = Photo.published.with_image_variants
     @videos = Video.visible
     @reviews = REVIEWS
+    @interview = INTERVIEW
+    @interview_video = Video.new(INTERVIEW.slice(:youtube_id, :title))
   end
 
   EPK_VIDEO_LIMIT = 3

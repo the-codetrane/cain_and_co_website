@@ -38,7 +38,16 @@ class PagesControllerTest < ActionDispatch::IntegrationTest
     get about_path
 
     assert Video.visible.any?
-    assert_select "[data-controller=youtube-facade]", Video.visible.count
+    assert_select "[data-controller=carousel] [data-controller=youtube-facade]", Video.visible.count
     assert_select "iframe", 0
+  end
+
+  test "about features the podcast interview under press and reviews" do
+    get about_path
+
+    assert_select "#interview" do
+      assert_select "h3", PagesController::INTERVIEW[:title]
+      assert_select "[data-youtube-facade-src-value*=?]", PagesController::INTERVIEW[:youtube_id], 1
+    end
   end
 end
