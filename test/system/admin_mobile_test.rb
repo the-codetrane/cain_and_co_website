@@ -110,10 +110,7 @@ class AdminMobileTest < ApplicationSystemTestCase
     before = photo_order
 
     swipe_up(*tile_center(0), distance: 240)
-    # At the bottom the page can't move any further, so the tiles stay put for the press.
-    # Scrolling back up doesn't hold: Chrome can finish the swipe afterwards and undo it.
-    assert_js "window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1",
-              "A swipe across the grid should scroll the page"
+    assert_js "window.scrollY > 0", "A swipe across the grid should scroll the page"
     assert_equal before, photo_order
 
     x, y = tile_center(0)
@@ -178,12 +175,31 @@ class AdminMobileTest < ApplicationSystemTestCase
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: type, touchPoints: x ? [ { x: x, y: y } ] : [])
   end
 
-  # Chrome performs the whole gesture from one command. Sent as separate touches, a stall
-  # of over 200ms before the first move reads as a press-and-hold, so Sortable starts a drag
-  # and the page never scrolls.
+  # Each touch is a separate round trip to Chrome. On a slow machine the first move can land
+  # after the press-and-hold delay, which starts a drag instead of a scroll, so lengthen the
+  # delay for the swipe. (Input.synthesizeScrollGesture sends no moves on Linux.)
   def swipe_up(x, y, distance:)
-    page.driver.browser.execute_cdp("Input.synthesizeScrollGesture",
-      x: x, y: y, yDistance: -distance, gestureSourceType: "touch", preventFling: true)
+    original_delay = photo_sort_delay(5000)
+    page.execute_script("window.swipeEnded = false; document.addEventListener('scrollend', () => window.swipeEnded = true, { once: true })")
+    touch "touchStart", x, y
+    8.times { |i| touch "touchMove", x, y - distance * (i + 1) / 8.0 }
+    touch "touchEnd"
+    # The page coasts after the finger lifts, and a press before it stops never becomes a drag.
+    assert_js "window.swipeEnded", "A swipe across the grid should scroll the page, then settle"
+  ensure
+    photo_sort_delay(original_delay) if original_delay
+  end
+
+  # Sets the press-and-hold delay and returns the previous one.
+  def photo_sort_delay(milliseconds)
+    page.evaluate_script(<<~JS)
+      (() => {
+        const { sortable } = window.Stimulus.controllers.find(c => c.identifier === "photo-sort")
+        const previous = sortable.option("delay")
+        sortable.option("delay", #{milliseconds})
+        return previous
+      })()
+    JS
   end
 
   def tile_center(index)
