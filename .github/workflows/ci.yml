@@ -10,6 +10,10 @@ on:
 
 jobs:
   scan_ruby:
+    # Skipped for Dependabot: each PR bumps one gem, so an advisory in any other gem (or a new
+    # Brakeman release, since bin/brakeman insists on the latest) would block them all. The run
+    # on main after the merge still scans, and must pass before anything deploys.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
@@ -124,7 +128,15 @@ jobs:
 
   system-test:
     needs: [scan_ruby, scan_js, lint, test, detect-system-tests]
-    if: needs.detect-system-tests.outputs.present == 'true'
+    # !cancelled() is needed because a skipped scan_ruby (Dependabot only) would otherwise skip
+    # this job too, so every other result has to be checked explicitly.
+    if: >-
+      !cancelled()
+      && (needs.scan_ruby.result == 'success' || needs.scan_ruby.result == 'skipped')
+      && needs.scan_js.result == 'success'
+      && needs.lint.result == 'success'
+      && needs.test.result == 'success'
+      && needs.detect-system-tests.outputs.present == 'true'
     runs-on: ubuntu-latest
 
     # services:
@@ -160,7 +172,8 @@ jobs:
           path: ${{ github.workspace }}/tmp/screenshots
           if-no-files-found: ignore
 
-  # Merge every Dependabot PR (patch, minor and major) once every check above has passed.
+  # Merge every Dependabot PR (patch, minor and major) once every check above has passed
+  # (except scan_ruby, which is skipped for Dependabot).
   # This repo is private on the free plan, so there is no branch
   # protection and GitHub's native auto-merge would merge before CI finishes. Gating on
   # `needs` here is what guarantees the PR was validated. system-test may be skipped only
@@ -175,7 +188,7 @@ jobs:
       !cancelled()
       && github.event_name == 'pull_request'
       && github.event.pull_request.user.login == 'dependabot[bot]'
-      && needs.scan_ruby.result == 'success'
+      && (needs.scan_ruby.result == 'success' || needs.scan_ruby.result == 'skipped')
       && needs.scan_js.result == 'success'
       && needs.lint.result == 'success'
       && needs.test.result == 'success'
