@@ -7,8 +7,8 @@ class Delivery < ApplicationRecord
 
   enum :status, { pending: 0, sent: 1, failed: 2 }, default: :pending
 
-  # Deliveries marked sent today, used to enforce the provider's daily cap.
-  scope :sent_today, -> { sent.where(sent_at: Time.current.all_day) }
+  # Deliveries marked sent today (a UTC day), used to enforce the provider's daily cap.
+  scope :sent_today, -> { sent.where(sent_at: Time.current.utc.all_day) }
 
   def mark_sent!
     update!(status: :sent, sent_at: Time.current, error: nil)

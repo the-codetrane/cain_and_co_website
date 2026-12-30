@@ -1,8 +1,10 @@
 # Pulls the band's events from Bandsintown into the local Show table.
 #
 # - Upserts upcoming + past events by bandsintown_id (never touches manual shows).
+#   Bandsintown's "upcoming" list can lag behind "all" and miss a newly published show,
+#   so both are read; where they disagree about an event, "all" wins.
 # - Reconciles the UPCOMING window: any synced upcoming show that Bandsintown no
-#   longer returns is marked canceled (it was pulled/postponed). Past shows are
+#   longer returns in either list is marked canceled (it was pulled/postponed). Past shows are
 #   left untouched so the archive is stable.
 #
 # Runs on a schedule (see config/recurring.yml) and on demand from the admin.
@@ -18,16 +20,12 @@ class SyncBandsintownEventsJob < ApplicationJob
       return
     end
 
-    new_upcoming = []
-    seen_ids = []
-    %w[upcoming past].each do |date|
-      client.events(date: date).each do |payload|
-        next if payload["id"].blank?
-        show = Show.from_bandsintown(payload)
-        seen_ids << show.bandsintown_id
-        new_upcoming << show if show.previously_new_record? && date == "upcoming"
-      end
-    end
+    payloads = %w[upcoming all].flat_map { |date| client.events(date: date) }
+                               .select { |payload| payload["id"].present? }
+                               .index_by { |payload| payload["id"].to_s }
+    shows = payloads.values.map { |payload| Show.from_bandsintown(payload) }
+    seen_ids = payloads.keys
+    new_upcoming = shows.select { |show| show.previously_new_record? && show.starts_at.future? }
 
     canceled = reconcile_upcoming(seen_ids)
     Rails.logger.info("[Bandsintown] synced #{seen_ids.size} events, canceled #{canceled} stale upcoming")
