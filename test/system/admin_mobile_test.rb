@@ -3,6 +3,16 @@ require "application_system_test_case"
 class AdminMobileTest < ApplicationSystemTestCase
   PHONE = { width: 390, height: 844 }.freeze
 
+  # Sign in with CSRF protection already on, as in production, so every page shares the token
+  # made on the sign-in page. Turned on later, a link Turbo preloaded before then could
+  # finish last and replace the session's token, and the photo order save was rejected.
+  setup do
+    @original_forgery_protection = ActionController::Base.allow_forgery_protection
+    ActionController::Base.allow_forgery_protection = true
+  end
+
+  teardown { ActionController::Base.allow_forgery_protection = @original_forgery_protection }
+
   # Headless Chrome won't size a window below 500px, so a phone needs device emulation.
   setup do
     page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride", **PHONE, deviceScaleFactor: 1, mobile: true)
@@ -93,40 +103,32 @@ class AdminMobileTest < ApplicationSystemTestCase
 
   # A swipe that starts on a tile used to leave Sortable mid-drag, so the next press did nothing.
   test "photos can be reordered by touch straight after scrolling the grid" do
-    with_forgery_protection do # the save reads the CSRF meta tag, absent when this is off
-      4.times { |i| create_visible_photo(position: 10 + i) }
-      page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: true, maxTouchPoints: 5)
-      visit visible_admin_photos_path
-      wait_for_stimulus_controller "photo-sort"
-      before = photo_order
+    4.times { |i| create_visible_photo(position: 10 + i) }
+    page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: true, maxTouchPoints: 5)
+    visit visible_admin_photos_path
+    wait_for_stimulus_controller "photo-sort"
+    before = photo_order
 
-      x, y = tile_center(0)
-      touch "touchStart", x, y
-      8.times { |i| touch "touchMove", x, [ y - 30 * (i + 1), 5 ].max }
-      touch "touchEnd"
-      assert_js "window.scrollY > 0", "A swipe across the grid should scroll the page"
-      assert_equal before, photo_order
+    swipe_up(*tile_center(0), distance: 240)
+    assert_js "window.scrollY > 0", "A swipe across the grid should scroll the page"
+    assert_equal before, photo_order
 
-      sleep 0.5 # let the fling finish, or it overrides the scroll back to the top
-      page.execute_script("window.scrollTo(0, 0)")
-      sleep 0.2
-      x, y = tile_center(0)
-      to_x, to_y = tile_center(1)
-      touch "touchStart", x, y
-      sleep 0.4 # past the press-and-hold delay
-      12.times do |i|
-        progress = (i + 1) / 12.0
-        touch "touchMove", x + (to_x - x) * progress, y + (to_y - y) * progress
-        sleep 0.04
-      end
-      sleep 0.2
-      touch "touchEnd"
-
-      assert_js "document.querySelector('[data-photo-id]').dataset.photoId == '#{before.second}'", "The tiles should swap"
-      assert_equal before.second, wait_for_saved_first_photo(before.second)
-    ensure
-      page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: false)
+    x, y = tile_center(0)
+    to_x, to_y = tile_center(1)
+    touch "touchStart", x, y
+    sleep 0.4 # past the press-and-hold delay
+    12.times do |i|
+      progress = (i + 1) / 12.0
+      touch "touchMove", x + (to_x - x) * progress, y + (to_y - y) * progress
+      sleep 0.04
     end
+    sleep 0.2
+    touch "touchEnd"
+
+    assert_js "document.querySelector('[data-photo-id]').dataset.photoId == '#{before.second}'", "The tiles should swap"
+    assert_equal before.second, wait_for_saved_first_photo(before.second)
+  ensure
+    page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: false)
   end
 
   # iOS zooms into a field under 16px, and Turbo carries that zoom into the admin after
@@ -163,14 +165,6 @@ class AdminMobileTest < ApplicationSystemTestCase
     Photo.insert_all!(Array.new(count) { |n| { position: start + n + 1, published: true, created_at: Time.current, updated_at: Time.current } })
   end
 
-  def with_forgery_protection
-    original = ActionController::Base.allow_forgery_protection
-    ActionController::Base.allow_forgery_protection = true
-    yield
-  ensure
-    ActionController::Base.allow_forgery_protection = original
-  end
-
   def create_visible_photo(position:)
     photo = Photo.new(position: position, published: true)
     photo.image.attach(io: file_fixture("test_photo.gif").open, filename: "test_photo.gif")
@@ -179,6 +173,33 @@ class AdminMobileTest < ApplicationSystemTestCase
 
   def touch(type, x = nil, y = nil)
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: type, touchPoints: x ? [ { x: x, y: y } ] : [])
+  end
+
+  # Each touch is a separate round trip to Chrome. On a slow machine the first move can land
+  # after the press-and-hold delay, which starts a drag instead of a scroll, so lengthen the
+  # delay for the swipe. (Input.synthesizeScrollGesture sends no moves on Linux.)
+  def swipe_up(x, y, distance:)
+    original_delay = photo_sort_delay(5000)
+    page.execute_script("window.swipeEnded = false; document.addEventListener('scrollend', () => window.swipeEnded = true, { once: true })")
+    touch "touchStart", x, y
+    8.times { |i| touch "touchMove", x, y - distance * (i + 1) / 8.0 }
+    touch "touchEnd"
+    # The page coasts after the finger lifts, and a press before it stops never becomes a drag.
+    assert_js "window.swipeEnded", "A swipe across the grid should scroll the page, then settle"
+  ensure
+    photo_sort_delay(original_delay) if original_delay
+  end
+
+  # Sets the press-and-hold delay and returns the previous one.
+  def photo_sort_delay(milliseconds)
+    page.evaluate_script(<<~JS)
+      (() => {
+        const { sortable } = window.Stimulus.controllers.find(c => c.identifier === "photo-sort")
+        const previous = sortable.option("delay")
+        sortable.option("delay", #{milliseconds})
+        return previous
+      })()
+    JS
   end
 
   def tile_center(index)
