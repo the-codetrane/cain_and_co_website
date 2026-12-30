@@ -131,4 +131,13 @@ class ShowTest < ActiveSupport::TestCase
     show.venue_override = "Rogue Royal"
     assert_equal "Rogue Royal", show.venue
   end
+
+  test "a Bandsintown time is Central, so the show stays upcoming until it starts" do
+    show = Show.from_bandsintown("id" => "tz-1", "title" => "Flying V", "datetime" => "2027-01-08T19:00:00", "venue" => {})
+    assert_equal Time.utc(2027, 1, 9, 1), show.reload.starts_at
+    assert_equal "7:00 PM", show.starts_at.strftime("%-l:%M %p")
+
+    travel_to(Time.utc(2027, 1, 9, 0, 59)) { assert_includes Show.upcoming, show }
+    travel_to(Time.utc(2027, 1, 9, 1, 1)) { assert_includes Show.past, show }
+  end
 end

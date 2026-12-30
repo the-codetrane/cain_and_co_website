@@ -24,7 +24,9 @@ module CainAndCoWebsite
     # These settings can be overridden in specific environments using the files
     # in config/environments, which are processed later.
     #
-    # config.time_zone = "Central Time (US & Canada)"
+    # The band is local to the Twin Cities: Bandsintown sends local times with no offset, and
+    # times typed in the admin are local too. The database still stores UTC.
+    config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
   end
 end
